@@ -14,65 +14,50 @@ import feedbackRoutes from './routes/feedbackRoutes.js'
 dotenv.config()
 
 const app = express()
+const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
 
-app.use(cors({
-  origin: "http://localhost:5173"
-}));
-
-app.use(express.json())
+app.disable('x-powered-by')
+app.use(cors({ origin: allowedOrigins }))
+app.use(express.json({ limit: '1mb' }))
 
 app.use('/api/ai', aiRoutes)
-
-app.use(
-  '/uploads',
-  express.static('uploads')
-)
-
-app.use(
-  '/api/feedback',
-  feedbackRoutes
-)
+app.use('/uploads', express.static('uploads'))
+app.use('/api/feedback', feedbackRoutes)
 
 app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    message:
-      'Complaint Management API is running.',
-  })
+  res.json({ success: true, message: 'Complaint Management API is running.' })
 })
 
-app.use(
-  '/api/complaints',
-  complaintRoutes
-)
-
-app.use(
-  '/api/notifications',
-  notificationRoutes
-)
-
-app.use(
-  '/api/departments',
-  departmentRoutes
-)
-
-app.use(
-  '/api/categories',
-  categoryRoutes
-)
-
+app.use('/api/complaints', complaintRoutes)
+app.use('/api/notifications', notificationRoutes)
+app.use('/api/departments', departmentRoutes)
+app.use('/api/categories', categoryRoutes)
 app.use('/api/users', userRoutes)
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error)
+  console.error('Unhandled API error:', error)
+  return res.status(error.status || 500).json({
+    success: false,
+    message: error.status ? error.message : 'An unexpected server error occurred.',
+  })
+})
 
 const PORT = process.env.PORT || 5000
 
 const startServer = async () => {
   await connectDatabase()
-
   app.listen(PORT, () => {
-    console.log(
-      `Server running on http://localhost:${PORT}`
-    )
+    console.log(`Complaint Management API listening on port ${PORT}`)
   })
 }
 
-startServer()
+startServer().catch((error) => {
+  console.error('Server startup failed:', error)
+  process.exit(1)
+})
+
+export default app
