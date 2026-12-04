@@ -4,72 +4,53 @@ import os
 from google import genai
 
 
-client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY")
-)
-
-
 def moderate_text(text: str):
+    """Return a moderation decision or raise when the provider is unavailable.
+
+    Do not silently allow content when moderation cannot be completed. The API
+    translates this exception into HTTP 503 so the client can retry.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
+
     prompt = f"""
 You are a content moderation system for a public complaint management
 system in Nepal.
 
-Analyze the following complaint description.
+Check whether the author is using vulgar or obscene language, abusive
+insults, sexually explicit language, or hateful/severely offensive language.
 
-Determine whether it contains:
-- vulgar or obscene language
-- abusive insults
-- sexually explicit language
-- hateful or severely offensive language
+The complaint may be written in English, Nepali, Romanized Nepali, or a
+mixture. Do not flag a complaint merely because it reports an incident
+involving offensive language. Flag only language used abusively by the
+person submitting the complaint.
 
-The complaint may be written in:
-- English
-- Nepali
-- Romanized Nepali
-- a mixture of these languages
-
-Do NOT reject a complaint simply because it describes an incident
-involving abuse or offensive language. Only flag the text when the user
-appears to be using the offensive language themselves.
-
-Return ONLY valid JSON in this exact format:
-
-{{
-  "allowed": true,
-  "reason": ""
-}}
-
+Return only valid JSON with:
+{{"allowed": true, "reason": ""}}
 or
-
-{{
-  "allowed": false,
-  "reason": "vulgar_language"
-}}
+{{"allowed": false, "reason": "vulgar_language"}}
 
 Complaint description:
 {text}
 """
 
     try:
+        client = genai.Client(api_key=api_key)
         response = client.models.generate_content(
             model="gemini-3.5-flash",
             contents=prompt,
         )
+        raw = (response.text or "").strip()
+        if raw.startswith("```"):
+            raw = raw.replace("```json", "").replace("```", "").strip()
 
-        result = response.text.strip()
-
-        # Remove markdown code fences if Gemini adds them
-        if result.startswith("```"):
-            result = result.replace("```json", "").replace("```", "").strip()
-
-        return json.loads(result)
-
+        result = json.loads(raw)
+        if not isinstance(result, dict) or not isinstance(result.get("allowed"), bool):
+            raise ValueError("Moderation response did not match the expected schema")
+        if not isinstance(result.get("reason", ""), str):
+            raise ValueError("Moderation reason must be a string")
+        return {"allowed": result["allowed"], "reason": result.get("reason", "")}
     except Exception as error:
         print("AI moderation error:", error)
-
-        # Fail safely when the AI service is temporarily unavailable.
-        # The local vulgar-word filter will still protect the form.
-        return {
-            "allowed": True,
-            "reason": "ai_unavailable",
-        }
+        raise RuntimeError("Moderation provider is temporarily unavailable") from error
