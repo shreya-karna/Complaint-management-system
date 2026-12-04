@@ -1,6 +1,7 @@
 import Complaint from '../models/Complaint.js'
 import User from '../models/User.js'
 import Notification from '../models/Notification.js'
+import Counter from '../models/Counter.js'
 import { analyzeNewComplaint } from '../services/aiPipeline.js'
 
 // Converts any form value to a trimmed string. A field sent twice
@@ -15,25 +16,46 @@ const toText = (value) => {
 
 const generateComplaintNumber = async () => {
   const year = new Date().getFullYear()
+  const counterId = `CMP-${year}`
 
+  // Keep the counter in sync with existing records before incrementing.
+  // The atomic increment prevents simultaneous submissions from receiving
+  // the same complaint number.
   const latestComplaint = await Complaint.findOne({
-    complaintNumber: {
-      $regex: `^CMP-${year}-`,
-    },
-  }).sort({ createdAt: -1 })
+    complaintNumber: { $regex: `^CMP-${year}-` },
+  })
+    .sort({ complaintNumber: -1 })
+    .select('complaintNumber')
+    .lean()
 
-  let nextNumber = 1
+  const lastNumber = latestComplaint
+    ? Number.parseInt(latestComplaint.complaintNumber.split('-')[2], 10)
+    : 0
+  const safeLastNumber = Number.isFinite(lastNumber) ? lastNumber : 0
 
-  if (latestComplaint) {
-    const lastNumber = parseInt(
-      latestComplaint.complaintNumber.split('-')[2],
-      10
+  try {
+    await Counter.updateOne(
+      { _id: counterId },
+      { $max: { sequence: safeLastNumber } },
+      { upsert: true }
     )
-
-    nextNumber = lastNumber + 1
+  } catch (error) {
+    // Two first-time submissions can race to create the counter document.
+    // The winner creates it; the other request can continue to the increment.
+    if (error.code !== 11000) throw error
   }
 
-  return `CMP-${year}-${String(nextNumber).padStart(6, '0')}`
+  const counter = await Counter.findOneAndUpdate(
+    { _id: counterId },
+    { $inc: { sequence: 1 } },
+    { new: true }
+  )
+
+  if (!counter) {
+    throw new Error('Unable to allocate a complaint number.')
+  }
+
+  return `CMP-${year}-${String(counter.sequence).padStart(6, '0')}`
 }
 
 export const createComplaint = async (req, res) => {
