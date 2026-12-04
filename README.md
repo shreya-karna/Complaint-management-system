@@ -54,7 +54,7 @@ cp .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Set `GEMINI_API_KEY` in `ai-service/.env`. Set `FRONTEND_ORIGINS` to a comma-separated list of trusted frontend origins when deploying.
+Set `GEMINI_API_KEY` in `ai-service/.env`. The default model is `gemini-3.8-flash`; override it with `GEMINI_MODEL` if needed. Set `FRONTEND_ORIGINS` to a comma-separated list of trusted frontend origins when deploying.
 
 ## Configuration
 
