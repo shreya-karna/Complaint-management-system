@@ -1,8 +1,21 @@
-# AI service
+# Dependencies and build output
+**/node_modules/
+**/dist/
+**/build/
 ai-service/venv/
-ai-service/.env
+.venv/
 __pycache__/
-*.pyc
-# Environment variables
-backend/.env
-frontend/.env
+*.py[cod]
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Runtime uploads and logs
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.log
